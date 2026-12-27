@@ -3,6 +3,7 @@ package web_test
 import (
 	"bytes"
 	"encoding/xml"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -48,6 +49,27 @@ func TestHandler(t *testing.T) {
 				t.Error("no content security policy")
 			}
 		})
+	}
+}
+
+// TestContentTypesIgnoreSystem matters on Windows, where other programs can
+// change the types that package mime reports.
+func TestContentTypesIgnoreSystem(t *testing.T) {
+	for _, ext := range []string{".js", ".css", ".html"} {
+		old := mime.TypeByExtension(ext)
+		if err := mime.AddExtensionType(ext, "text/plain"); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = mime.AddExtensionType(ext, old) })
+	}
+	for path, want := range map[string]string{
+		"/":        "text/html; charset=utf-8",
+		"/app.js":  "text/javascript; charset=utf-8",
+		"/app.css": "text/css; charset=utf-8",
+	} {
+		if got := get(path).Header().Get("Content-Type"); got != want {
+			t.Errorf("%s: content type = %q, want %q", path, got, want)
+		}
 	}
 }
 
