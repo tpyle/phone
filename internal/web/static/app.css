@@ -1,0 +1,17 @@
+/* Layout on top of Pico CSS. Columns appear when there is room for them, so
+   phones get one and tablets and desktops get two. */
+
+main {
+  padding-left: max(var(--pico-spacing), env(safe-area-inset-left));
+  padding-right: max(var(--pico-spacing), env(safe-area-inset-right));
+}
+
+.choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: var(--pico-spacing);
+}
+
+.choices > article {
+  margin: 0;
+}
