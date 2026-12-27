@@ -19,6 +19,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"log/slog"
 	mathrand "math/rand/v2"
 	"net/http/httptest"
 	"os"
@@ -54,7 +55,9 @@ func run(ctx context.Context, url, code string, n int) error {
 		if err != nil {
 			return err
 		}
-		srv := server.New(hub, server.DefaultOptions())
+		opts := server.DefaultOptions()
+		opts.Log = slog.New(slog.DiscardHandler)
+		srv := server.New(hub, opts)
 		ts := httptest.NewServer(srv)
 		defer ts.Close()
 		defer func() { _ = srv.Close(context.Background()) }()

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
@@ -34,6 +35,9 @@ func token(i int) string { return fmt.Sprintf("%032d", i) }
 // serve starts a server and returns it with its websocket URL.
 func serve(tb testing.TB, opts server.Options) (*server.Server, string) {
 	tb.Helper()
+	if opts.Log == nil {
+		opts.Log = slog.New(slog.DiscardHandler)
+	}
 	hub, err := room.NewHub(room.DefaultConfig(), rand.Shuffle, nil)
 	must(tb, err)
 	srv := server.New(hub, opts)
@@ -436,6 +440,19 @@ func TestClose(t *testing.T) {
 	wg.Wait()
 	if _, resp, err := websocket.Dial(t.Context(), url, nil); err == nil || resp.StatusCode != http.StatusServiceUnavailable {
 		t.Errorf("dial after close: %v", err)
+	}
+}
+
+// TestCloseDoesNotWaitForSilentDevices matters for updates, during which some
+// phones are always asleep.
+func TestCloseDoesNotWaitForSilentDevices(t *testing.T) {
+	t.Parallel()
+	srv, url := serve(t, server.DefaultOptions())
+	party(t, url, 3) // nobody reads from these connections any more
+	begin := time.Now()
+	must(t, srv.Close(t.Context()))
+	if d := time.Since(begin); d > 4*time.Second {
+		t.Errorf("closing took %v", d)
 	}
 }
 

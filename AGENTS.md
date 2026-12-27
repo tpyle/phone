@@ -16,6 +16,8 @@ The priority is resilience: a dropped connection must never kick a player.
 - `internal/store/`: SQLite database of rooms.
 - `internal/server/`: websocket transport.
   - `protocol.go`: message types and error codes. `limiter.go`: rate limits.
+  - `log.go`: the connection log. It must never contain names, tokens,
+    addresses or game content, and network errors contain addresses.
 - `internal/web/`: serves the browser client and QR codes of join links.
   - `client/`: TypeScript sources. `connection.ts` reconnects, `work.ts` keeps a
     turn's work safe, `board.ts` is the drawing model. These have no DOM code

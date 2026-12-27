@@ -10,9 +10,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"log/slog"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -28,6 +29,10 @@ const (
 	gameReadLimit  = 1 << 20
 
 	writeTimeout = 30 * time.Second
+	// closeTimeout is how long a device may take to confirm that the connection
+	// is closed. It is short, because sleeping devices would otherwise hold up
+	// the shutdown of the server.
+	closeTimeout = 2 * time.Second
 )
 
 // Options configures a [Server].
@@ -40,6 +45,8 @@ type Options struct {
 	PingInterval, PingTimeout time.Duration
 	// HelloTimeout is how long a device without a seat may stay silent.
 	HelloTimeout time.Duration
+	// Log receives a record of connections. If it is nil, slog.Default is used.
+	Log *slog.Logger
 }
 
 // DefaultOptions returns the standard settings.
@@ -57,6 +64,8 @@ type Server struct {
 	// share one address.
 	lookups, creates *limiter
 
+	lastConn atomic.Int64 // number of the latest connection, for the log
+
 	mu      sync.Mutex
 	closed  bool
 	closing chan struct{}
@@ -65,6 +74,9 @@ type Server struct {
 
 // New returns a server for the rooms in hub.
 func New(hub *room.Hub, opts Options) *Server {
+	if opts.Log == nil {
+		opts.Log = slog.Default()
+	}
 	return &Server{
 		hub:     hub,
 		opts:    opts,
@@ -129,6 +141,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ws:     ws,
 		client: clientKey(r, s.opts.TrustProxy),
 		seated: make(chan *room.Session, 1),
+		log:    newConnLog(s.opts.Log, s.lastConn.Add(1), r.UserAgent()),
 	}
 	c.serve(r.Context())
 }
@@ -142,10 +155,15 @@ type conn struct {
 
 	session *room.Session      // used by the reading goroutine only
 	seated  chan *room.Session // hands session to the sending goroutine
+
+	abort context.CancelFunc // breaks the connection
+
+	log *connLog
 }
 
 func (c *conn) serve(ctx context.Context) {
 	ctx, cancel := context.WithCancel(ctx)
+	c.abort = cancel
 	sent := make(chan struct{})
 	go func() {
 		defer close(sent)
@@ -158,6 +176,7 @@ func (c *conn) serve(ctx context.Context) {
 	}
 	cancel()
 	<-sent
+	c.log.disconnected()
 }
 
 // receive handles requests until the connection fails.
@@ -166,6 +185,7 @@ func (c *conn) receive(ctx context.Context) {
 	for {
 		data, err := c.read(ctx)
 		if err != nil {
+			c.log.ending(readFailure(err))
 			return
 		}
 		var m ClientMessage
@@ -175,7 +195,9 @@ func (c *conn) receive(ctx context.Context) {
 		} else if m.Type == TypePing {
 			// The reply is all there is to it.
 		} else if c.session == nil {
-			reply, err = c.hello(m)
+			if reply, err = c.hello(m); err != nil {
+				c.log.refused(m, err)
+			}
 		} else if m.Type == TypeGetChain {
 			var chain game.ChainView
 			chain, err = c.session.Chain(m.Chain)
@@ -188,6 +210,7 @@ func (c *conn) receive(ctx context.Context) {
 		}
 		reply.ID = m.ID
 		if c.write(ctx, reply) != nil {
+			c.log.ending(reasonLost)
 			return
 		}
 	}
@@ -226,9 +249,10 @@ func (c *conn) hello(m ClientMessage) (ServerMessage, error) {
 		if err != nil {
 			c.srv.creates.refund(c.client)
 		}
-		return ok, c.seat(s, err)
+		return ok, c.seat(m, s, err)
 	case TypeResume:
-		return ok, c.seat(hub.Resume(m.Code, m.Token))
+		s, err := hub.Resume(m.Code, m.Token)
+		return ok, c.seat(m, s, err)
 	case TypeJoin, TypeLook, TypeClaim:
 	default:
 		return ok, errBadMessage
@@ -240,14 +264,17 @@ func (c *conn) hello(m ClientMessage) (ServerMessage, error) {
 	var err error
 	switch m.Type {
 	case TypeJoin:
-		err = c.seat(hub.Join(m.Code, m.Name, m.Token))
+		var s *room.Session
+		s, err = hub.Join(m.Code, m.Name, m.Token)
+		err = c.seat(m, s, err)
 	case TypeLook:
 		var info room.Info
 		info, err = hub.Look(m.Code)
 		ok = ServerMessage{Type: TypeRoom, Room: &info}
 	case TypeClaim:
 		// Claims interrupt the host, so they always count against the limit.
-		return ok, c.seat(hub.Claim(m.Code, m.Player, m.Token))
+		s, err := hub.Claim(m.Code, m.Player, m.Token)
+		return ok, c.seat(m, s, err)
 	}
 	if !errors.Is(err, room.ErrNoRoom) {
 		c.srv.lookups.refund(c.client)
@@ -255,12 +282,13 @@ func (c *conn) hello(m ClientMessage) (ServerMessage, error) {
 	return ok, err
 }
 
-// seat adopts a session, unless err is set.
-func (c *conn) seat(s *room.Session, err error) error {
+// seat adopts the session that m asked for, unless err is set.
+func (c *conn) seat(m ClientMessage, s *room.Session, err error) error {
 	if err != nil {
 		return err
 	}
 	c.session = s
+	c.log.via = m.Type
 	c.seated <- s
 	c.ws.SetReadLimit(gameReadLimit)
 	return nil
@@ -317,7 +345,8 @@ func (c *conn) send(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-c.srv.closing:
-			_ = c.ws.Close(websocket.StatusGoingAway, errorCode(room.ErrShuttingDown))
+			c.log.ending(errorCode(room.ErrShuttingDown))
+			c.close(websocket.StatusGoingAway, errorCode(room.ErrShuttingDown))
 			return
 		case <-done:
 			c.end(session.Err())
@@ -330,6 +359,11 @@ func (c *conn) send(ctx context.Context) {
 			err = c.ping(ctx)
 		}
 		if err != nil {
+			if errors.Is(err, errNoPong) {
+				c.log.ending(reasonNoPong)
+			} else {
+				c.log.ending(reasonLost)
+			}
 			return
 		}
 	}
@@ -343,6 +377,7 @@ func (c *conn) sendUpdate(ctx context.Context, s *room.Session, joined bool) (bo
 		return joined, nil // pending, or ended and about to be handled as such
 	}
 	if !joined {
+		c.log.connected(u.Code, s.Player())
 		if err := c.write(ctx, ServerMessage{Type: TypeJoined, Code: u.Code, Player: s.Player()}); err != nil {
 			return false, err
 		}
@@ -350,20 +385,33 @@ func (c *conn) sendUpdate(ctx context.Context, s *room.Session, joined bool) (bo
 	return true, c.write(ctx, ServerMessage{Type: TypeView, View: &u.View, Claims: u.Claims})
 }
 
+// errNoPong is returned by conn.ping if the device does not answer in time.
+var errNoPong = errors.New("no answer to a ping")
+
 func (c *conn) ping(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, c.srv.opts.PingTimeout)
 	defer cancel()
-	if err := c.ws.Ping(ctx); err != nil {
-		return fmt.Errorf("ping: %w", err)
+	err := c.ws.Ping(ctx)
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return errNoPong
 	}
-	return nil
+	return err
 }
 
 // end closes the connection after its session ended for the given reason.
 func (c *conn) end(reason error) {
+	c.log.ending(errorCode(reason))
 	code := websocket.StatusCode(StatusEnded)
 	if errors.Is(reason, room.ErrShuttingDown) {
 		code = websocket.StatusGoingAway
 	}
-	_ = c.ws.Close(code, errorCode(reason))
+	c.close(code, errorCode(reason))
+}
+
+// close tells the device that the connection is over and why.
+func (c *conn) close(code websocket.StatusCode, reason string) {
+	// The library waits longer than that, and CloseNow has no effect while it
+	// does. Aborting the pending read breaks the connection instead.
+	defer time.AfterFunc(closeTimeout, c.abort).Stop()
+	_ = c.ws.Close(code, reason)
 }

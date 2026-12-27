@@ -31,6 +31,34 @@ The image can also be used alone. Options go after its name:
 It runs as user 65532. If you mount a directory instead of a volume, that user
 must be able to write to it.
 
+## Finding out why someone was disconnected
+
+The server logs when players connect and disconnect. With the example setup, use
+`docker compose logs phone`.
+
+    msg="player connected" conn=7 room=BCDFG player=K3J5... via=join user_agent="Mozilla/5.0 (iPhone; ..."
+    msg="player disconnected" conn=7 room=BCDFG player=K3J5... reason=no_answer after=3m12s
+
+`conn` links the lines of one connection, and `player` those of one person. `via`
+is `create`, `join`, `resume` (came back) or `claim` (took over with the host's
+approval). The reasons are:
+
+| Reason            | Meaning                                                      |
+| ----------------- | ------------------------------------------------------------ |
+| `no_answer`       | The device went silent: asleep, or out of reach              |
+| `connection_lost` | The network connection broke                                 |
+| `device_closed`   | The page was closed or reloaded, or dropped a dead connection |
+| `replaced`        | The same player connected again, or opened a second tab      |
+| `removed`         | The player left, or the host removed them                    |
+| `shutting_down`   | The server was stopped                                       |
+| `message_too_big` | The device sent more than any drawing needs                  |
+
+A `resume` soon after a disconnection means that the player got back by
+themselves. `seat refused` lines tell why someone could not get in.
+
+The log has no names, addresses, or anything players wrote or drew. It does have
+room codes, which let people join while a room exists.
+
 ## Saved games
 
 Running games are saved in `phone.db`, or the file given with `-db`. With
