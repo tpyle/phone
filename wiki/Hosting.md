@@ -1,8 +1,13 @@
 # Hosting
 
-`make build` creates `bin/phone`, a single static binary.
+Download the archive for your system from the
+[releases](https://github.com/tpyle/phone/releases), or run `make build` to
+create `bin/phone`. It is a single file that needs nothing else.
 
-    bin/phone -addr :8080
+    phone -addr :8080
+
+macOS and Windows warn about the downloaded program because it is not signed. On
+macOS, `xattr -d com.apple.quarantine phone` allows it to run.
 
 For play over the internet, put a reverse proxy with HTTPS in front of it. The
 proxy must

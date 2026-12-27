@@ -3,8 +3,8 @@ package server
 import (
 	"errors"
 
-	"phone/internal/game"
-	"phone/internal/room"
+	"github.com/tpyle/phone/internal/game"
+	"github.com/tpyle/phone/internal/room"
 )
 
 // Types of [ClientMessage]. TypePing always works, the next group only before the

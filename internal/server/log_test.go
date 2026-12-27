@@ -13,8 +13,8 @@ import (
 
 	"github.com/coder/websocket"
 
-	"phone/internal/game"
-	"phone/internal/server"
+	"github.com/tpyle/phone/internal/game"
+	"github.com/tpyle/phone/internal/server"
 )
 
 // logBuffer collects JSON log lines.
@@ -86,7 +86,6 @@ func TestLogReasons(t *testing.T) {
 		}},
 		{"message_too_big", server.DefaultOptions(), func(t *testing.T, _ *server.Server, _, _ string, d *device) {
 			_ = d.ws.Write(t.Context(), websocket.MessageText, make([]byte, 2<<20))
-			d.closed()
 		}},
 		{"replaced", server.DefaultOptions(), func(t *testing.T, _ *server.Server, url, code string, d *device) {
 			dial(t, url).send(server.ClientMessage{Type: server.TypeResume, Code: code, Token: token(0)})

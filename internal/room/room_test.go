@@ -10,8 +10,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"phone/internal/game"
-	"phone/internal/room"
+	"github.com/tpyle/phone/internal/game"
+	"github.com/tpyle/phone/internal/room"
 )
 
 func must(tb testing.TB, err error) {

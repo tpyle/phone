@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"phone/internal/game"
+	"github.com/tpyle/phone/internal/game"
 )
 
 // Room is a game together with the devices that play it.

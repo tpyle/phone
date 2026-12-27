@@ -29,6 +29,10 @@ The priority is resilience: a dropped connection must never kick a player.
 - `e2e/`: plays a game in Chrome, without any npm packages.
 - `cmd/phone/`: the server binary.
 - `Dockerfile`, `examples/hosting/`: container image, and a setup with HTTPS.
+- `.github/workflows/`: `auto.yaml` checks every change, `release.yaml` publishes
+  tags, and `wiki.yaml` copies `wiki/` to the GitHub wiki, overwriting edits made
+  there. `.goreleaser.yaml` says what a release contains, and
+  `scripts/licenses.sh` collects the licenses that have to come with it.
 - `examples/`: runnable examples. `wiki/`: documentation.
 
 ## Status
@@ -78,8 +82,15 @@ The game is playable, and games survive restarts and crashes.
 - `SHOTS=dir make e2e` saves screenshots. Look at them after layout changes.
 - `make test`, `make lint`, `make fmt`, `make bench`, `make e2e`,
   `make run`.
-- `make lint` runs staticcheck through `go run`, because a preinstalled binary
-  built with an older Go cannot read newer export data.
+- The Makefile runs tools through `go run` and `npx` at fixed versions. An
+  installed linter built with an older Go cannot read newer export data. The
+  version of golangci-lint is also in `auto.yaml`.
+- CI tests on Linux, macOS and Windows. File names in tests must suit all.
+- `make snapshot` builds the release archives without publishing them.
+- Tools in the Makefile are not updated by Dependabot. When it updates esbuild,
+  run `make generate` on its branch.
+- The project has the MIT license. Dependencies must not be copyleft.
+- To release, push a signed tag like `v1.2.3`.
 - Tests of timeouts use `testing/synctest`, so they need no injected clock and no
   real time. Tests with real connections cannot use it.
 - `go run ./examples/bots` plays a game over websockets. With `-url` and `-code`

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"phone/internal/game"
+	"github.com/tpyle/phone/internal/game"
 )
 
 func TestRestoreMidRound(t *testing.T) {

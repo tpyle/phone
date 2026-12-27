@@ -6,10 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
-	"phone/internal/store"
+	"github.com/tpyle/phone/internal/store"
 )
 
 func open(tb testing.TB, path string) *store.Store {
@@ -31,7 +32,11 @@ func must(tb testing.TB, err error) {
 
 func TestRoomsSurviveReopening(t *testing.T) {
 	// The name has characters with a meaning in URLs.
-	path := filepath.Join(t.TempDir(), "a b?c#d%20.db")
+	name := "a b?c#d%20.db"
+	if runtime.GOOS == "windows" {
+		name = "a b#d%20.db" // question marks are not allowed there
+	}
+	path := filepath.Join(t.TempDir(), name)
 	s := open(t, path)
 	if rooms, err := s.Load(); err != nil || len(rooms) != 0 {
 		t.Fatalf("new database: %v, %v", rooms, err)

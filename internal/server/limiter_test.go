@@ -10,7 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"phone/internal/room"
+	"github.com/tpyle/phone/internal/room"
 )
 
 func TestLimiter(t *testing.T) {

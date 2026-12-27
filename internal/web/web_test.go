@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"phone/internal/web"
-	"phone/internal/web/bundle/client"
+	"github.com/tpyle/phone/internal/web"
+	"github.com/tpyle/phone/internal/web/bundle/client"
 )
 
 func get(path string) *httptest.ResponseRecorder {

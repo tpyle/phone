@@ -6,7 +6,7 @@ import (
 	"log"
 	"os"
 
-	"phone/internal/web/bundle/client"
+	"github.com/tpyle/phone/internal/web/bundle/client"
 )
 
 func main() {

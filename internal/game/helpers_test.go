@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"phone/internal/game"
+	"github.com/tpyle/phone/internal/game"
 )
 
 // t0 is an arbitrary start time.

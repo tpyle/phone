@@ -11,8 +11,8 @@ import (
 
 	"github.com/coder/websocket"
 
-	"phone/internal/room"
-	"phone/internal/server"
+	"github.com/tpyle/phone/internal/room"
+	"github.com/tpyle/phone/internal/server"
 )
 
 func listen(t *testing.T) net.Listener {

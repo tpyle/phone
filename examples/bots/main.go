@@ -29,9 +29,9 @@ import (
 
 	"github.com/coder/websocket"
 
-	"phone/internal/game"
-	"phone/internal/room"
-	"phone/internal/server"
+	"github.com/tpyle/phone/internal/game"
+	"github.com/tpyle/phone/internal/room"
+	"github.com/tpyle/phone/internal/server"
 )
 
 func main() {

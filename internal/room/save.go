@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"time"
 
-	"phone/internal/game"
+	"github.com/tpyle/phone/internal/game"
 )
 
 const savedRoomVersion = 1

@@ -1,0 +1,54 @@
+# Builds the release archives. Try it with "make snapshot".
+version: 2
+
+project_name: phone
+
+before:
+  hooks:
+    - go mod verify
+    - ./scripts/licenses.sh build/THIRD_PARTY_LICENSES.txt
+
+builds:
+  - main: ./cmd/phone
+    binary: phone
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+
+archives:
+  - name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_
+      {{- if eq .Os "darwin" }}macos{{ else }}{{ .Os }}{{ end }}_
+      {{- if eq .Arch "arm64" }}aarch64{{ else }}{{ .Arch }}{{ end }}
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - src: build/THIRD_PARTY_LICENSES.txt
+        strip_parent: true
+      - src: LICENSE*
+      - src: wiki/*.md
+
+checksum:
+  name_template: checksums.txt
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-dev.{{ .ShortCommit }}"
+
+release:
+  prerelease: auto
+
+changelog:
+  sort: asc

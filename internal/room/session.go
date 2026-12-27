@@ -4,7 +4,7 @@ import (
 	"slices"
 	"time"
 
-	"phone/internal/game"
+	"github.com/tpyle/phone/internal/game"
 )
 
 // Session is one device's connection to a seat. It ends when the device

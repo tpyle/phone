@@ -24,7 +24,7 @@ import (
 	"sync"
 	"time"
 
-	"phone/internal/game"
+	"github.com/tpyle/phone/internal/game"
 )
 
 // Errors returned by this package, besides those of package game.

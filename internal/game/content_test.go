@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"phone/internal/game"
+	"github.com/tpyle/phone/internal/game"
 )
 
 func TestSubmitTextNormalization(t *testing.T) {

@@ -1,4 +1,4 @@
-module phone
+module github.com/tpyle/phone
 
 go 1.27.5
 

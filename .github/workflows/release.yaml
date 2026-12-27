@@ -1,0 +1,44 @@
+name: Release
+
+# Publishes a GitHub release with binaries for every tag like v1.2.3. Tags like
+# v1.2.3-rc.1 become pre-releases.
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-*"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check
+    uses: ./.github/workflows/auto.yaml
+
+  release:
+    runs-on: ubuntu-latest
+    name: Release
+    needs: check
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # for the list of changes since the last release
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false # what is published should not depend on a cache
+
+      - name: Build and publish
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          version: "~> v2"
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

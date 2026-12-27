@@ -7,7 +7,7 @@ import (
 	"log"
 	"time"
 
-	"phone/internal/game"
+	"github.com/tpyle/phone/internal/game"
 )
 
 func main() {

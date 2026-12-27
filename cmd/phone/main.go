@@ -14,10 +14,10 @@ import (
 	"syscall"
 	"time"
 
-	"phone/internal/room"
-	"phone/internal/server"
-	"phone/internal/store"
-	"phone/internal/web"
+	"github.com/tpyle/phone/internal/room"
+	"github.com/tpyle/phone/internal/server"
+	"github.com/tpyle/phone/internal/store"
+	"github.com/tpyle/phone/internal/web"
 )
 
 // lockWait is how long to wait for another server to release the database. It

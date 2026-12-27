@@ -9,8 +9,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"phone/internal/game"
-	"phone/internal/room"
+	"github.com/tpyle/phone/internal/game"
+	"github.com/tpyle/phone/internal/room"
 )
 
 // memory is a Store that can be told to fail.

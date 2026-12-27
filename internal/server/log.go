@@ -8,7 +8,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"phone/internal/game"
+	"github.com/tpyle/phone/internal/game"
 )
 
 // Reasons for the end of a connection, besides the error codes of sessions.
