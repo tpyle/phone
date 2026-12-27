@@ -183,7 +183,7 @@ func (g *Game) advance(now time.Time) {
 		for _, t := range g.s.Turns {
 			g.s.Chains[t.Chain] = append(g.s.Chains[t.Chain], t.Result)
 		}
-		if g.s.Turn.Round+1 == len(g.s.Seats) {
+		if g.s.Turn.Round+1 == g.s.rounds() {
 			g.s.Turns = nil
 			g.s.Phase = PhaseReveal
 			g.revealNext()

@@ -69,7 +69,7 @@ func (s *state) check() error {
 	case PhaseLobby:
 		return nil
 	case PhasePlaying:
-		if len(s.Turns) != n || s.Turn.Round < 0 || s.Turn.Round >= n {
+		if len(s.Turns) != n || s.Turn.Round < 0 || s.Turn.Round >= s.rounds() {
 			return errors.New("turns do not match seats")
 		}
 		for _, t := range s.Turns {

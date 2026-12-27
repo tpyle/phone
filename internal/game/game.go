@@ -46,6 +46,10 @@ const (
 type Config struct {
 	MinPlayers int `json:"min_players"`
 	MaxPlayers int `json:"max_players"`
+	// MaxRounds caps the length of a game, and is at least [MinRounds]. Games
+	// with fewer players than this have one round per player. The host can
+	// change it with [Game.SetMaxRounds].
+	MaxRounds int `json:"max_rounds"`
 
 	// WriteTime, DrawTime and DescribeTime limit each kind of turn.
 	WriteTime    time.Duration `json:"write_time"`
@@ -60,11 +64,16 @@ type Config struct {
 	ReturnTime time.Duration `json:"return_time"`
 }
 
+// MinRounds is the smallest allowed value of [Config.MaxRounds]: one round to
+// write and one to draw.
+const MinRounds = 2
+
 // DefaultConfig returns the standard rules.
 func DefaultConfig() Config {
 	return Config{
 		MinPlayers:   3,
 		MaxPlayers:   12,
+		MaxRounds:    8,
 		WriteTime:    60 * time.Second,
 		DrawTime:     120 * time.Second,
 		DescribeTime: 60 * time.Second,
@@ -76,6 +85,9 @@ func DefaultConfig() Config {
 func (c Config) validate() error {
 	if c.MinPlayers < 2 || c.MaxPlayers < c.MinPlayers {
 		return fmt.Errorf("%w: need 2 <= MinPlayers <= MaxPlayers", ErrInvalidConfig)
+	}
+	if c.MaxRounds < MinRounds {
+		return fmt.Errorf("%w: need MaxRounds >= %d", ErrInvalidConfig, MinRounds)
 	}
 	for _, d := range []time.Duration{c.WriteTime, c.DrawTime, c.DescribeTime, c.SkipGrace, c.ReturnTime} {
 		if d <= 0 {
@@ -171,6 +183,9 @@ type state struct {
 	RevealChain int `json:"reveal_chain"`
 	RevealCount int `json:"reveal_count"`
 }
+
+// rounds returns the number of rounds in the current game, or 0 in the lobby.
+func (s *state) rounds() int { return min(len(s.Seats), s.Config.MaxRounds) }
 
 // Game is the state of one lobby and the games played in it. Create one with
 // [New] or [Restore]. Methods that return an error leave the game unchanged
@@ -321,6 +336,23 @@ func (g *Game) Remove(by, target PlayerID, now time.Time) error {
 		t.finish(target, Content{})
 		g.advance(now)
 	}
+	return nil
+}
+
+// SetMaxRounds changes [Config.MaxRounds] for the following games. n must be
+// between [MinRounds] and [Config.MaxPlayers]. Only the host can do this, and
+// only in the lobby.
+func (g *Game) SetMaxRounds(by PlayerID, n int) error {
+	if g.s.Phase != PhaseLobby {
+		return ErrWrongPhase
+	}
+	if err := g.requireHost(by); err != nil {
+		return err
+	}
+	if n < MinRounds || n > g.s.Config.MaxPlayers {
+		return fmt.Errorf("%w: rounds must be from %d to %d", ErrInvalidConfig, MinRounds, g.s.Config.MaxPlayers)
+	}
+	g.s.Config.MaxRounds = n
 	return nil
 }
 

@@ -1,6 +1,7 @@
 # Using the engine
 
-`internal/game` does no I/O and never reads the clock. The caller:
+`internal/game` does no I/O and never reads the clock. The caller, which is
+`internal/room` in this project:
 
 1. serializes access to each `Game`;
 2. passes the current time to methods that need it;

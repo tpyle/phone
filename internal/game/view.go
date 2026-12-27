@@ -14,6 +14,8 @@ type View struct {
 	Players []PlayerView `json:"players"`
 	// Rounds is the number of rounds in this game, or 0 in the lobby.
 	Rounds int `json:"rounds"`
+	// MaxRounds is the round limit chosen by the host.
+	MaxRounds int `json:"max_rounds"`
 	// Task is set in [PhasePlaying].
 	Task *TaskView `json:"task,omitempty"`
 	// Chains holds the revealed entries, in [PhaseReveal] and [PhaseFinished].
@@ -56,19 +58,34 @@ type ChainView struct {
 }
 
 // View returns the game as seen by one player. The result shares drawings with
-// the game and must not be modified.
+// the game and must not be modified. It stays valid, and safe to read from other
+// goroutines, while the game goes on.
 func (g *Game) View(id PlayerID, now time.Time) (View, error) {
 	me, err := g.player(id)
 	if err != nil {
 		return View{}, err
 	}
 	v := View{
-		Phase:   g.s.Phase,
-		You:     id,
-		Host:    g.Host(),
-		Players: make([]PlayerView, len(g.s.Players)),
-		Rounds:  len(g.s.Seats),
+		Phase:     g.s.Phase,
+		You:       id,
+		Host:      g.Host(),
+		Players:   g.Players(now),
+		Rounds:    g.s.rounds(),
+		MaxRounds: g.s.Config.MaxRounds,
 	}
+	switch g.s.Phase {
+	case PhasePlaying:
+		v.Task = g.task(me, now)
+	case PhaseReveal, PhaseFinished:
+		v.Chains = g.revealed()
+	}
+	return v, nil
+}
+
+// Players describes everyone in the game in joining order, including those who
+// were removed while it was being played.
+func (g *Game) Players(now time.Time) []PlayerView {
+	out := make([]PlayerView, len(g.s.Players))
 	for i, p := range g.s.Players {
 		pv := PlayerView{ID: p.ID, Name: p.Name, Connected: p.Connected, Removed: p.Removed}
 		if t := g.turnOf(p.ID); t != nil {
@@ -78,15 +95,15 @@ func (g *Game) View(id PlayerID, now time.Time) (View, error) {
 				pv.SkippableInMS = &ms
 			}
 		}
-		v.Players[i] = pv
+		out[i] = pv
 	}
-	switch g.s.Phase {
-	case PhasePlaying:
-		v.Task = g.task(me, now)
-	case PhaseReveal, PhaseFinished:
-		v.Chains = g.revealed()
-	}
-	return v, nil
+	return out
+}
+
+// Has reports whether id is a player who has not been removed.
+func (g *Game) Has(id PlayerID) bool {
+	_, err := g.player(id)
+	return err == nil
 }
 
 func (g *Game) task(p *player, now time.Time) *TaskView {

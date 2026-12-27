@@ -15,6 +15,7 @@ func TestNewRejectsBadConfig(t *testing.T) {
 	tests := map[string]func(*game.Config){
 		"one player":     func(c *game.Config) { c.MinPlayers = 1 },
 		"max below min":  func(c *game.Config) { c.MaxPlayers = c.MinPlayers - 1 },
+		"one round":      func(c *game.Config) { c.MaxRounds = 1 },
 		"no write time":  func(c *game.Config) { c.WriteTime = 0 },
 		"no draw time":   func(c *game.Config) { c.DrawTime = 0 },
 		"negative time":  func(c *game.Config) { c.DescribeTime = -1 },
@@ -108,12 +109,16 @@ func TestHostFollowsConnections(t *testing.T) {
 	check("")
 }
 
-// TestFullGame checks for every size that each player works on each chain once,
+// TestFullGame checks for every size that nobody works on a chain twice,
 // that sources are handed over correctly, and that the reveal shows everything.
 func TestFullGame(t *testing.T) {
 	for n := 3; n <= game.DefaultConfig().MaxPlayers; n++ {
 		g := started(t, n)
-		for round := range n {
+		rounds := min(n, game.DefaultConfig().MaxRounds)
+		if got := view(t, g, pid(0), t0).Rounds; got != rounds {
+			t.Fatalf("n=%d: %d rounds, want %d", n, got, rounds)
+		}
+		for round := range rounds {
 			if got := g.Turn(); got != (game.TurnID{Game: 1, Round: round}) {
 				t.Fatalf("n=%d: turn = %+v, want round %d", n, got, round)
 			}
@@ -147,8 +152,8 @@ func TestFullGame(t *testing.T) {
 			must(t, g.RevealNext(pid(0)))
 			revealed++
 		}
-		if revealed != n*n+1 {
-			t.Errorf("n=%d: %d reveal steps, want %d", n, revealed-1, n*n)
+		if revealed != n*rounds+1 {
+			t.Errorf("n=%d: %d reveal steps, want %d", n, revealed-1, n*rounds)
 		}
 		v := view(t, g, pid(1), t0)
 		if v.Phase != game.PhaseFinished || len(v.Chains) != n {
@@ -159,10 +164,35 @@ func TestFullGame(t *testing.T) {
 			for _, e := range c.Entries {
 				authors[e.Author] = true
 			}
-			if len(authors) != n || c.Entries[0].Author != c.Owner {
+			if len(authors) != rounds || c.Entries[0].Author != c.Owner {
 				t.Errorf("n=%d: chain of %s has authors %v", n, c.Owner, authors)
 			}
 		}
+	}
+}
+
+func TestSetMaxRounds(t *testing.T) {
+	g := lobby(t, 4)
+	if err := g.SetMaxRounds(pid(1), 3); !errors.Is(err, game.ErrNotHost) {
+		t.Errorf("non-host: err = %v", err)
+	}
+	for _, n := range []int{-1, game.MinRounds - 1, game.DefaultConfig().MaxPlayers + 1} {
+		if err := g.SetMaxRounds(pid(0), n); !errors.Is(err, game.ErrInvalidConfig) {
+			t.Errorf("%d rounds: err = %v", n, err)
+		}
+	}
+	must(t, g.SetMaxRounds(pid(0), 2))
+	must(t, g.Start(pid(0), t0))
+	if err := g.SetMaxRounds(pid(0), 3); !errors.Is(err, game.ErrWrongPhase) {
+		t.Errorf("while playing: err = %v", err)
+	}
+	finish(t, g, 4)
+	if got := g.Turn().Round; got != 1 {
+		t.Errorf("last round = %d, want 1", got)
+	}
+	must(t, g.PlayAgain(pid(0)))
+	if got := view(t, g, pid(0), t0).MaxRounds; got != 2 {
+		t.Errorf("limit after playing again = %d, want 2", got)
 	}
 }
 
