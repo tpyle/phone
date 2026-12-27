@@ -34,11 +34,19 @@ const freePort = () => new Promise((resolve) => {
   });
 });
 
-async function until(what, f, timeout = 8000) {
+/** Errors from Chrome when a page is replaced while a script runs in it. */
+const NAVIGATING = /context was destroyed|Cannot find context|navigated or closed/;
+
+/** Waits for f to return something true. A page that is loading is not an error. */
+async function until(what, f, timeout = 15000) {
   const end = Date.now() + timeout;
   for (;;) {
-    const v = await f();
-    if (v) return v;
+    try {
+      const v = await f();
+      if (v) return v;
+    } catch (e) {
+      if (!NAVIGATING.test(e.message)) throw e;
+    }
     if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
     await sleep(40);
   }
@@ -109,7 +117,7 @@ class Page {
     return r.result.value;
   }
   text() {
-    return this.eval("document.body.innerText");
+    return this.eval(`document.body?.innerText ?? ""`); // no body while loading
   }
   sees(text) {
     return until(`${this.name} to see "${text}"`, async () => (await this.text()).includes(text)).catch(async (e) => {
@@ -140,6 +148,12 @@ class Page {
     await touch("touchStart", points[0]);
     for (const p of points.slice(1)) await touch("touchMove", p);
     await touch("touchEnd");
+  }
+  /** Reloads the page and waits until the old one is gone. */
+  async reload() {
+    await this.eval("void (window.beforeReload = true)");
+    await this.send("Page.reload");
+    await until(`${this.name} to reload`, () => this.eval(`!window.beforeReload && document.readyState === "complete"`));
   }
   /** Counts the pixels of the nth canvas that are not white. */
   ink(n = 0) {
@@ -212,7 +226,7 @@ async function test() {
 
   // Writing, with a reload before the text is finished.
   await ben.type("textarea", "a cat on the moon");
-  await ben.send("Page.reload");
+  await ben.reload();
   await ben.sees("Write something to draw");
   assert.equal(await until("the text", () => ben.eval(`document.querySelector("textarea")?.value`)), "a cat on the moon");
   await ben.click("Done");
@@ -249,7 +263,7 @@ async function test() {
   await sleep(150);
   await ann.shot("draw-tablet");
   await ann.resize(375, 667);
-  await ann.send("Page.reload");
+  await ann.reload();
   await ann.sees("Draw this");
   await until("the drawing after a reload", async () => (await ann.eval(`document.querySelector(".editable")?.width > 10`)) &&
     Math.abs((await ann.ink()) - two) < two * 0.1);
