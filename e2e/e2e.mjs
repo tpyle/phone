@@ -176,8 +176,12 @@ async function test() {
   const chromeStarting = Chrome.start();
   assert.equal(await build.finished, 0, build.output);
   const port = await freePort();
-  const server = run(join(work, "phone"), ["-addr", `127.0.0.1:${port}`]);
-  await until("the server", () => server.output.includes("listening"));
+  const serve = async (db) => {
+    const child = run(join(work, "phone"), ["-addr", `127.0.0.1:${port}`, "-db", join(work, db)]);
+    await until("the server", () => child.output.includes("listening"));
+    return child;
+  };
+  let server = await serve("phone.db");
   const chrome = (browser = await chromeStarting);
   const url = `http://127.0.0.1:${port}/`;
 
@@ -249,6 +253,17 @@ async function test() {
   await ann.sees("Draw this");
   await until("the drawing after a reload", async () => (await ann.eval(`document.querySelector(".editable")?.width > 10`)) &&
     Math.abs((await ann.ink()) - two) < two * 0.1);
+
+  // The server is updated while Ann is drawing. She does not lose anything.
+  server.kill("SIGTERM");
+  assert.equal(await server.finished, 0, server.output);
+  await ann.sees("Connection lost");
+  await ann.draw([0.1, 0.9], [0.9, 0.9]); // nothing stops her from going on
+  const three = await ann.ink();
+  assert.ok(three > two);
+  server = await serve("phone.db");
+  await until("Ann to reconnect", async () => !(await ann.text()).includes("Connection lost"));
+  assert.equal(await ann.ink(), three, "the drawing changed");
   await ann.click("Done");
   await ann.sees("Waiting for the others");
 
@@ -273,6 +288,13 @@ async function test() {
   await until("the drawing on the new device", async () => (await ben.eval(`document.querySelector(".editable")?.width > 10`)) &&
     (await ben.ink()) > 100);
   await ben.click("Done");
+
+  // The server crashes, after having had the time to save.
+  await ben.sees("What is this?");
+  await sleep(1500);
+  server.kill("SIGKILL");
+  await server.finished;
+  server = await serve("phone.db");
 
   // Describing.
   for (const p of [ann, ben]) {
@@ -320,15 +342,15 @@ async function test() {
   await ben.click("Leave");
   await ben.sees("Host a game");
 
-  // The server goes away. The game is lost, and Ann is told so.
+  // The server comes back without its database, and Ann is told so.
   server.kill("SIGTERM");
   assert.equal(await server.finished, 0, server.output);
   await ann.sees("Connection lost");
-  problems.splice(0, problems.length, ...problems.filter((p) => !p.includes("WebSocket connection")));
-  run(join(work, "phone"), ["-addr", `127.0.0.1:${port}`]);
+  await serve("new.db");
   await ann.sees("That game is over");
 
-  assert.deepEqual(problems, []);
+  // Browsers report failed connections, which are expected during restarts.
+  assert.deepEqual(problems.filter((p) => !p.includes("WebSocket connection")), []);
 }
 
 let failed = false;

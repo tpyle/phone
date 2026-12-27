@@ -5,7 +5,9 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 
@@ -22,8 +24,29 @@ func listen(t *testing.T) net.Listener {
 	return ln
 }
 
-func games() *server.Server {
-	return server.New(room.NewHub(room.DefaultConfig(), rand.Shuffle), server.DefaultOptions())
+func games(t *testing.T) *server.Server {
+	t.Helper()
+	hub, err := room.NewHub(room.DefaultConfig(), rand.Shuffle, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return server.New(hub, server.DefaultOptions())
+}
+
+func TestRun(t *testing.T) {
+	for _, db := range []string{"", filepath.Join(t.TempDir(), "phone.db")} {
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		if err := run(ctx, "127.0.0.1:0", db, server.DefaultOptions()); err != nil {
+			t.Errorf("database %q: %v", db, err)
+		}
+	}
+	if err := run(t.Context(), "127.0.0.1:0", filepath.Join(t.TempDir(), "missing", "x.db"), server.DefaultOptions()); err == nil {
+		t.Error("no error for an unusable database")
+	}
+	if err := run(t.Context(), "nonsense", "", server.DefaultOptions()); err == nil {
+		t.Error("no error for an unusable address")
+	}
 }
 
 func TestServeUntilCanceled(t *testing.T) {
@@ -31,7 +54,7 @@ func TestServeUntilCanceled(t *testing.T) {
 	defer cancel()
 	ln := listen(t)
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, ln, games()) }()
+	go func() { done <- serve(ctx, ln, games(t)) }()
 
 	resp, err := http.Get("http://" + ln.Addr().String())
 	if err != nil {
@@ -59,7 +82,7 @@ func TestServeUntilCanceled(t *testing.T) {
 func TestServeReportsListenerFailure(t *testing.T) {
 	ln := listen(t)
 	_ = ln.Close()
-	if err := serve(t.Context(), ln, games()); err == nil {
+	if err := serve(t.Context(), ln, games(t)); err == nil {
 		t.Error("no error for a closed listener")
 	}
 }

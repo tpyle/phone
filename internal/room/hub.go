@@ -18,6 +18,8 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"errors"
+	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -67,27 +69,87 @@ type Config struct {
 	MaxRooms int
 	// IdleTTL is how long a room is kept while nobody is connected.
 	IdleTTL time.Duration
+	// SaveDelay is how long changes are collected before they are saved. A
+	// crash loses at most the changes of about this period.
+	SaveDelay time.Duration
 }
 
 // DefaultConfig returns the standard settings.
 func DefaultConfig() Config {
-	return Config{Game: game.DefaultConfig(), MaxRooms: 1000, IdleTTL: 2 * time.Hour}
+	return Config{Game: game.DefaultConfig(), MaxRooms: 1000, IdleTTL: 2 * time.Hour, SaveDelay: time.Second}
+}
+
+// Store keeps rooms across restarts. The hub calls its methods one at a time.
+type Store interface {
+	// Load returns the data of all saved rooms by their code.
+	Load() (map[string][]byte, error)
+	// Save stores the data of a room, replacing what was stored for the code.
+	Save(code string, data []byte) error
+	// Delete removes a room. Deleting an unknown room is not an error.
+	Delete(code string) error
 }
 
 // Hub is a collection of rooms. Create one with [NewHub].
 type Hub struct {
 	cfg     Config
 	shuffle game.Shuffler
+	store   Store // nil if rooms are not saved
+
+	wake    chan struct{} // tells the saving goroutine that unsaved is not empty
+	stop    chan struct{} // tells it to finish
+	stopped chan struct{} // closed when it has
 
 	// mu may be acquired while holding a Room's mu, but not the reverse.
 	mu     sync.Mutex
 	rooms  map[string]*Room
 	closed bool
+	// unsaved lists rooms that changed or ended, in the order in which that
+	// happened. Room.unsaved says whether a room is in it.
+	unsaved []*Room
 }
 
-// NewHub returns an empty hub. shuffle must be safe for concurrent use.
-func NewHub(cfg Config, shuffle game.Shuffler) *Hub {
-	return &Hub{cfg: cfg, shuffle: shuffle, rooms: map[string]*Room{}}
+// NewHub returns a hub with the rooms found in store, in which nobody is
+// connected yet. Saved rooms that cannot be used are logged and deleted. If
+// store is nil, rooms are only kept in memory. shuffle must be safe for
+// concurrent use. The hub must be closed to save the latest changes.
+func NewHub(cfg Config, shuffle game.Shuffler, store Store) (*Hub, error) {
+	h := &Hub{
+		cfg:     cfg,
+		shuffle: shuffle,
+		store:   store,
+		wake:    make(chan struct{}, 1),
+		stop:    make(chan struct{}),
+		stopped: make(chan struct{}),
+		rooms:   map[string]*Room{},
+	}
+	if store == nil {
+		close(h.stopped)
+		return h, nil
+	}
+	saved, err := store.Load()
+	if err != nil {
+		return nil, fmt.Errorf("load rooms: %w", err)
+	}
+	for code, data := range saved {
+		r, err := restoreRoom(h, code, data)
+		if err != nil {
+			slog.Error("dropping unusable room", "error", err)
+			if err := store.Delete(code); err != nil {
+				return nil, fmt.Errorf("delete room: %w", err)
+			}
+			continue
+		}
+		h.rooms[code] = r
+	}
+	// Rooms can expire from here on, which needs the lock.
+	h.mu.Lock()
+	rooms := h.list()
+	h.mu.Unlock()
+	for _, r := range rooms {
+		r.resumeExpiry()
+	}
+	go h.saveLoop()
+	return h, nil
 }
 
 // Create opens a room and seats its first player, who becomes the host.
@@ -118,6 +180,7 @@ func (h *Hub) Create(name, token string) (*Session, error) {
 		r.code = newCode()
 	}
 	h.rooms[r.code] = r
+	h.markUnsaved(r)
 	return s, nil
 }
 
@@ -187,18 +250,32 @@ func (h *Hub) Look(code string) (Info, error) {
 	return r.info()
 }
 
-// Close ends all sessions with [ErrShuttingDown] and discards all rooms.
+// Close ends all sessions with [ErrShuttingDown] and saves all rooms. The store
+// is not used after Close returns.
 func (h *Hub) Close() {
 	h.mu.Lock()
+	first := !h.closed
 	h.closed = true
+	rooms := h.list()
+	h.mu.Unlock()
+	if !first {
+		<-h.stopped
+		return
+	}
+	for _, r := range rooms {
+		r.shutDown()
+	}
+	close(h.stop)
+	<-h.stopped
+}
+
+// list returns all rooms. It requires h.mu to be held.
+func (h *Hub) list() []*Room {
 	rooms := make([]*Room, 0, len(h.rooms))
 	for _, r := range h.rooms {
 		rooms = append(rooms, r)
 	}
-	h.mu.Unlock()
-	for _, r := range rooms {
-		r.shutDown()
-	}
+	return rooms
 }
 
 func (h *Hub) room(code string) (*Room, error) {
@@ -211,10 +288,14 @@ func (h *Hub) room(code string) (*Room, error) {
 	return nil, ErrNoRoom
 }
 
-func (h *Hub) forget(code string) {
+// forget removes a room that ended.
+func (h *Hub) forget(r *Room) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	delete(h.rooms, code)
+	if h.rooms[r.code] == r {
+		delete(h.rooms, r.code)
+		h.markUnsaved(r)
+	}
 }
 
 // newCode returns a random room code.

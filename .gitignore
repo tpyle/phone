@@ -2,3 +2,6 @@
 *.test
 *.out
 *.prof
+*.db
+*.db-wal
+*.db-shm

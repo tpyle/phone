@@ -16,11 +16,17 @@ import (
 
 	"phone/internal/room"
 	"phone/internal/server"
+	"phone/internal/store"
 	"phone/internal/web"
 )
 
+// lockWait is how long to wait for another server to release the database. It
+// is longer than the time that server has to shut down.
+const lockWait = 15 * time.Second
+
 func main() {
 	addr := flag.String("addr", "localhost:8080", "address to listen on")
+	db := flag.String("db", "phone.db", "database file for running games; empty keeps them in memory only")
 	trustProxy := flag.Bool("trust-proxy", false,
 		"take client addresses from X-Forwarded-For; use only behind a reverse proxy that sets it")
 	flag.Parse()
@@ -28,17 +34,38 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	ln, err := net.Listen("tcp", *addr)
-	if err == nil {
-		slog.Info("listening", "url", "http://"+ln.Addr().String())
-		opts := server.DefaultOptions()
-		opts.TrustProxy = *trustProxy
-		err = serve(ctx, ln, server.New(room.NewHub(room.DefaultConfig(), rand.Shuffle), opts))
-	}
-	if err != nil {
+	opts := server.DefaultOptions()
+	opts.TrustProxy = *trustProxy
+	if err := run(ctx, *addr, *db, opts); err != nil {
 		slog.Error("server failed", "error", err)
 		os.Exit(1)
 	}
+}
+
+// run serves games on addr until ctx is done, and keeps them in the database
+// file db unless it is empty.
+func run(ctx context.Context, addr, db string, opts server.Options) (err error) {
+	var rooms room.Store // stays a nil interface without a database
+	if db != "" {
+		s, openErr := store.Open(db, lockWait)
+		if openErr != nil {
+			return openErr
+		}
+		defer func() { err = errors.Join(err, s.Close()) }()
+		rooms = s
+	}
+	hub, err := room.NewHub(room.DefaultConfig(), rand.Shuffle, rooms)
+	if err != nil {
+		return err
+	}
+	defer hub.Close() // before the database
+
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	slog.Info("listening", "url", "http://"+ln.Addr().String())
+	return serve(ctx, ln, server.New(hub, opts))
 }
 
 // serve offers the web client and games on ln until ctx is done, then shuts

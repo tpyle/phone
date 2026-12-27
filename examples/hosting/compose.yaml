@@ -1,0 +1,32 @@
+# Runs the game behind Caddy, which gets a certificate for HTTPS by itself.
+#
+#   DOMAIN=phone.example.com docker compose up -d --build
+#
+# The domain has to point to this machine, with ports 80 and 443 reachable.
+services:
+  phone:
+    build: ../..
+    command: ["-trust-proxy"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - games:/data
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN to the name of your site}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    restart: unless-stopped
+
+volumes:
+  games:
+  caddy:

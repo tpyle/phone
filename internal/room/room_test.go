@@ -23,7 +23,16 @@ func must(tb testing.TB, err error) {
 
 func token(i int) string { return fmt.Sprintf("%032d", i) }
 
-func newHub() *room.Hub { return room.NewHub(room.DefaultConfig(), rand.Shuffle) }
+func newHub() *room.Hub { return savingHub(nil) }
+
+// savingHub returns a hub that uses store.
+func savingHub(store room.Store) *room.Hub {
+	h, err := room.NewHub(room.DefaultConfig(), rand.Shuffle, store)
+	if err != nil {
+		panic(err)
+	}
+	return h
+}
 
 // fill creates a room with n connected players. Player i uses token(i).
 func fill(tb testing.TB, h *room.Hub, n int) (code string, s []*room.Session) {
@@ -125,7 +134,8 @@ func TestCreateAndJoin(t *testing.T) {
 func TestRoomLimit(t *testing.T) {
 	cfg := room.DefaultConfig()
 	cfg.MaxRooms = 1
-	h := room.NewHub(cfg, rand.Shuffle)
+	h, err := room.NewHub(cfg, rand.Shuffle, nil)
+	must(t, err)
 	s, err := h.Create("A", token(0))
 	must(t, err)
 	if _, err := h.Create("B", token(1)); !errors.Is(err, room.ErrServerFull) {

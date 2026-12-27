@@ -50,7 +50,11 @@ func run(ctx context.Context, url, code string, n int) error {
 		return errors.New("need at least one bot")
 	}
 	if url == "" {
-		srv := server.New(room.NewHub(room.DefaultConfig(), mathrand.Shuffle), server.DefaultOptions())
+		hub, err := room.NewHub(room.DefaultConfig(), mathrand.Shuffle, nil)
+		if err != nil {
+			return err
+		}
+		srv := server.New(hub, server.DefaultOptions())
 		ts := httptest.NewServer(srv)
 		defer ts.Close()
 		defer func() { _ = srv.Close(context.Background()) }()
@@ -93,6 +97,7 @@ type bot struct {
 	onJoin                 func(code string)
 
 	seated  bool
+	views   int // number of views received
 	dropped map[game.TurnID]bool
 	chains  map[int]game.ChainView // as revealed so far
 }
@@ -103,12 +108,23 @@ var errDrop = errors.New("connection lost")
 func (b *bot) play(ctx context.Context) error {
 	b.dropped = map[game.TurnID]bool{}
 	b.chains = map[int]game.ChainView{}
-	for {
+	for failures := 0; ; {
+		seen := b.views
 		err := b.connect(ctx)
 		if !errors.Is(err, errDrop) {
 			return err
 		}
+		if b.views > seen {
+			failures = 0
+		} else if failures++; failures > 100 {
+			return fmt.Errorf("%s: giving up: %w", b.name, err)
+		}
 		fmt.Printf("%s lost the connection and is coming back\n", b.name)
+		select {
+		case <-time.After(time.Duration(min(failures, 10)) * 100 * time.Millisecond):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 }
 
@@ -116,7 +132,7 @@ func (b *bot) play(ctx context.Context) error {
 func (b *bot) connect(ctx context.Context) error {
 	ws, _, err := websocket.Dial(ctx, b.url, nil)
 	if err != nil {
-		return err
+		return b.lost(err)
 	}
 	defer func() { _ = ws.CloseNow() }()
 	ws.SetReadLimit(-1)
@@ -140,7 +156,7 @@ func (b *bot) connect(ctx context.Context) error {
 	for {
 		_, data, err := ws.Read(ctx)
 		if err != nil {
-			return err
+			return b.lost(err)
 		}
 		var m server.ServerMessage
 		if err := json.Unmarshal(data, &m); err != nil {
@@ -159,6 +175,7 @@ func (b *bot) connect(ctx context.Context) error {
 				b.onJoin(m.Code)
 			}
 		case server.TypeView:
+			b.views++
 			if r := m.View.Reveal; r != nil {
 				b.chains[r.Index] = r.Chain
 			}
@@ -174,11 +191,19 @@ func (b *bot) connect(ctx context.Context) error {
 			}
 			if req != nil {
 				if err := send(*req); err != nil {
-					return err
+					return b.lost(err)
 				}
 			}
 		}
 	}
+}
+
+// lost turns a connection error into errDrop if it makes sense to reconnect.
+func (b *bot) lost(err error) error {
+	if !b.seated || websocket.CloseStatus(err) == server.StatusEnded {
+		return fmt.Errorf("%s: %w", b.name, err)
+	}
+	return fmt.Errorf("%w: %w", errDrop, err)
 }
 
 // react decides what to do about a view, if anything.

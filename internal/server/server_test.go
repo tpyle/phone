@@ -34,7 +34,9 @@ func token(i int) string { return fmt.Sprintf("%032d", i) }
 // serve starts a server and returns it with its websocket URL.
 func serve(tb testing.TB, opts server.Options) (*server.Server, string) {
 	tb.Helper()
-	srv := server.New(room.NewHub(room.DefaultConfig(), rand.Shuffle), opts)
+	hub, err := room.NewHub(room.DefaultConfig(), rand.Shuffle, nil)
+	must(tb, err)
+	srv := server.New(hub, opts)
 	ts := httptest.NewServer(srv)
 	tb.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

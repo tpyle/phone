@@ -81,12 +81,12 @@ func (s *Session) Update() (Update, error) {
 // Do runs action on the game and informs all players if it succeeds. The game
 // must not be used after action returns.
 func (s *Session) Do(action func(g *game.Game, now time.Time) error) error {
-	return s.run(action, true)
+	return s.run(action, s.room.changed)
 }
 
-// run calls action with the game, and announces a change if it succeeds and
-// announce is set.
-func (s *Session) run(action func(g *game.Game, now time.Time) error, announce bool) error {
+// run calls action with the game, and then, if it succeeds, calls after with the
+// room still locked. A nil after is for actions that change nothing.
+func (s *Session) run(action func(g *game.Game, now time.Time) error, after func()) error {
 	r := s.room
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -96,8 +96,8 @@ func (s *Session) run(action func(g *game.Game, now time.Time) error, announce b
 	if err := action(r.game, time.Now()); err != nil {
 		return err
 	}
-	if announce {
-		r.changed()
+	if after != nil {
+		after()
 	}
 	return nil
 }
@@ -105,7 +105,7 @@ func (s *Session) run(action func(g *game.Game, now time.Time) error, announce b
 // SaveDraft stores the player's unfinished work. Unlike [Session.Do], it does
 // not cause updates, since only the sender could see the difference.
 func (s *Session) SaveDraft(turn game.TurnID, c game.Content) error {
-	return s.run(func(g *game.Game, _ time.Time) error { return g.SaveDraft(s.player, turn, c) }, false)
+	return s.run(func(g *game.Game, _ time.Time) error { return g.SaveDraft(s.player, turn, c) }, s.room.save)
 }
 
 // Chain returns a revealed chain. See [game.Game.Chain].
@@ -113,7 +113,7 @@ func (s *Session) Chain(index int) (chain game.ChainView, err error) {
 	err = s.run(func(g *game.Game, _ time.Time) error {
 		chain, err = g.Chain(index)
 		return err
-	}, false)
+	}, nil)
 	return chain, err
 }
 

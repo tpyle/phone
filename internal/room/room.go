@@ -20,6 +20,9 @@ type Room struct {
 	seats  map[game.PlayerID]*seat
 	claims []*claim // oldest first
 	closed bool
+	ended  bool // closed for good, as opposed to until the next start
+
+	unsaved bool // whether the room is in hub.unsaved; guarded by hub.mu
 
 	turnTimer *time.Timer // fires at the game's next deadline
 	idleTimer *time.Timer // set while nobody is connected
@@ -184,6 +187,7 @@ func (r *Room) changed() {
 	}
 	r.scheduleTurn()
 	r.scheduleExpiry(connected)
+	r.save()
 }
 
 func (r *Room) scheduleTurn() {
@@ -243,7 +247,12 @@ func (r *Room) close(reason error) {
 		c.session.end(reason)
 	}
 	r.claims = nil
-	r.hub.forget(r.code)
+	if reason == ErrShuttingDown {
+		r.save() // for the clocks to stop at this moment
+	} else {
+		r.ended = true
+		r.hub.forget(r)
+	}
 }
 
 func stop(t **time.Timer) {

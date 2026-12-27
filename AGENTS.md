@@ -11,7 +11,9 @@ The priority is resilience: a dropped connection must never kick a player.
   - `snapshot.go`: persistence.
 - `internal/room/`: rooms, seats and sessions, independent of the transport.
   - `hub.go`: finding rooms, codes, tokens. `room.go`: seats, timers, expiry.
-  - `session.go`: what a connected device can do.
+  - `session.go`: what a connected device can do. `save.go`: saving in the
+    background and restoring.
+- `internal/store/`: SQLite database of rooms.
 - `internal/server/`: websocket transport.
   - `protocol.go`: message types and error codes. `limiter.go`: rate limits.
 - `internal/web/`: serves the browser client and QR codes of join links.
@@ -24,12 +26,12 @@ The priority is resilience: a dropped connection must never kick a player.
   - `bundle/`: compiles `client/` to `static/app.js` with esbuild.
 - `e2e/`: plays a game in Chrome, without any npm packages.
 - `cmd/phone/`: the server binary.
+- `Dockerfile`, `examples/hosting/`: container image, and a setup with HTTPS.
 - `examples/`: runnable examples. `wiki/`: documentation.
 
 ## Status
 
-The game is playable. Next: SQLite persistence. Until then, a server restart
-loses all games.
+The game is playable, and games survive restarts and crashes.
 
 ## Decisions
 
@@ -50,7 +52,14 @@ loses all games.
   must not reveal whether a room exists.
 - Only failed lookups count against the rate limit (claims always do), because
   a whole party may share one address.
-- Planned: `modernc.org/sqlite` (no CGO).
+- Rooms are saved as one JSON document each. If its format changes in a way that
+  old data does not fit, raise `savedRoomVersion` or `snapshotVersion`. Rooms of
+  other versions are dropped at startup.
+- Changes are saved up to a second late, so a crash can undo a confirmed answer.
+  The client copes, because it still has the work on the device.
+- One goroutine does all saving, in order. Do not use the store elsewhere.
+- The database is locked by one server. A new one waits for the old to finish.
+- `modernc.org/sqlite` is used because it needs no CGO.
 - No npm packages, and no runtime JS dependencies except vendored CSS.
 - A screen stays mounted while its key is unchanged, which is what protects the
   canvas and text box from updates. Never build HTML from strings; use `h`.
