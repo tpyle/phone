@@ -98,6 +98,7 @@ func TestRandomPlay(t *testing.T) {
 				return string(b)
 			}
 
+			after := state()
 			for range 300 {
 				now = now.Add(time.Duration(r.IntN(8000)) * time.Millisecond)
 				a, b, turn := pid(r.IntN(n)), pid(r.IntN(n)), g.Turn()
@@ -105,7 +106,7 @@ func TestRandomPlay(t *testing.T) {
 					turn.Round--
 				}
 				c := answer([]game.Kind{game.KindWrite, game.KindDraw}[r.IntN(2)], 1)
-				before := state()
+				before := after
 				var err error
 				switch k := r.IntN(40); {
 				case k < 14:
@@ -125,7 +126,7 @@ func TestRandomPlay(t *testing.T) {
 				default:
 					g.Tick(now)
 				}
-				after := state()
+				after = state()
 				if err != nil && before != after {
 					t.Fatalf("failed call changed the game: %v", err)
 				}

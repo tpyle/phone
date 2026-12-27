@@ -71,11 +71,11 @@ func run() error {
 		}
 	}
 
-	v, err = g.View("ann", now)
-	if err != nil {
-		return err
-	}
-	for _, chain := range v.Chains {
+	for i := range ids {
+		chain, err := g.Chain(i)
+		if err != nil {
+			return err
+		}
 		fmt.Printf("%s's chain\n", chain.Owner)
 		for _, e := range chain.Entries {
 			what := e.Text

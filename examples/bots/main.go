@@ -94,6 +94,7 @@ type bot struct {
 
 	seated  bool
 	dropped map[game.TurnID]bool
+	chains  map[int]game.ChainView // as revealed so far
 }
 
 // errDrop makes the bot reconnect.
@@ -101,6 +102,7 @@ var errDrop = errors.New("connection lost")
 
 func (b *bot) play(ctx context.Context) error {
 	b.dropped = map[game.TurnID]bool{}
+	b.chains = map[int]game.ChainView{}
 	for {
 		err := b.connect(ctx)
 		if !errors.Is(err, errDrop) {
@@ -157,9 +159,12 @@ func (b *bot) connect(ctx context.Context) error {
 				b.onJoin(m.Code)
 			}
 		case server.TypeView:
+			if r := m.View.Reveal; r != nil {
+				b.chains[r.Index] = r.Chain
+			}
 			if m.View.Phase == game.PhaseFinished {
 				if m.View.Host == m.View.You {
-					printChains(m.View)
+					printChains(m.View, b.chains)
 				}
 				return nil
 			}
@@ -216,12 +221,13 @@ func (b *bot) answer(t *game.TaskView) game.Content {
 	}
 }
 
-func printChains(v *game.View) {
+func printChains(v *game.View, chains map[int]game.ChainView) {
 	names := map[game.PlayerID]string{}
 	for _, p := range v.Players {
 		names[p.ID] = p.Name
 	}
-	for _, c := range v.Chains {
+	for i := range v.Reveal.Total {
+		c := chains[i]
 		fmt.Printf("\n%s's chain\n", names[c.Owner])
 		for _, e := range c.Entries {
 			what := e.Text

@@ -7,9 +7,11 @@ import (
 	"phone/internal/room"
 )
 
-// Types of [ClientMessage]. The first group works only before the device has a
-// seat, and the second only after.
+// Types of [ClientMessage]. TypePing always works, the next group only before the
+// device has a seat, and the last only after.
 const (
+	TypePing = "ping" // ask for a reply, to find out if the connection works
+
 	TypeCreate = "create" // Name, Token: open a room
 	TypeJoin   = "join"   // Code, Name, Token: take a new seat, or one already held
 	TypeResume = "resume" // Code, Token: return to a seat
@@ -22,6 +24,7 @@ const (
 	TypeDraft        = "draft"          // Turn, Content
 	TypeSkip         = "skip"           // Turn, Player
 	TypeRevealNext   = "reveal_next"
+	TypeGetChain     = "get_chain" // Chain: ask for a TypeChain message
 	TypePlayAgain    = "play_again"
 	TypeRemove       = "remove" // Player
 	TypeLeave        = "leave"
@@ -42,6 +45,7 @@ type ClientMessage struct {
 	Turn      game.TurnID   `json:"turn,omitzero"`
 	Content   game.Content  `json:"content,omitzero"`
 	MaxRounds int           `json:"max_rounds,omitempty"`
+	Chain     int           `json:"chain,omitempty"`
 	Claim     string        `json:"claim,omitempty"`
 	Approve   bool          `json:"approve,omitempty"`
 }
@@ -52,6 +56,7 @@ const (
 	TypeOK    = "ok"    // the request succeeded
 	TypeError = "error" // Error, Message: the request failed
 	TypeRoom  = "room"  // Room: reply to TypeLook
+	TypeChain = "chain" // Chain: reply to TypeGetChain
 
 	TypeJoined = "joined" // Code, Player: the device now has a seat
 	TypeView   = "view"   // View, Claims: the complete current state
@@ -71,6 +76,8 @@ type ServerMessage struct {
 	Room   *room.Info    `json:"room,omitempty"`
 	View   *game.View    `json:"view,omitempty"`
 	Claims []room.Claim  `json:"claims,omitempty"`
+
+	Chain *game.ChainView `json:"chain,omitempty"`
 }
 
 // StatusEnded is the websocket close code for sessions that ended on purpose.
@@ -116,6 +123,7 @@ var errorCodes = []struct {
 	{game.ErrEmptyContent, "empty_content"},
 	{game.ErrInvalidContent, "invalid_content"},
 	{game.ErrCannotSkip, "cannot_skip"},
+	{game.ErrNotRevealed, "not_revealed"},
 	{game.ErrInvalidConfig, "invalid_config"},
 }
 

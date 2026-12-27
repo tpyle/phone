@@ -21,6 +21,7 @@ var (
 	ErrStaleTurn        = errors.New("that turn is over")
 	ErrEmptyContent     = errors.New("nothing was submitted")
 	ErrCannotSkip       = errors.New("player cannot be skipped")
+	ErrNotRevealed      = errors.New("not revealed yet")
 	ErrInvalidConfig    = errors.New("invalid config")
 )
 

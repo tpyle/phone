@@ -172,8 +172,14 @@ func (c *conn) receive(ctx context.Context) {
 		reply := ServerMessage{Type: TypeOK}
 		if json.Unmarshal(data, &m) != nil {
 			err = errBadMessage
+		} else if m.Type == TypePing {
+			// The reply is all there is to it.
 		} else if c.session == nil {
 			reply, err = c.hello(m)
+		} else if m.Type == TypeGetChain {
+			var chain game.ChainView
+			chain, err = c.session.Chain(m.Chain)
+			reply = ServerMessage{Type: TypeChain, Chain: &chain}
 		} else {
 			err = c.play(m)
 		}

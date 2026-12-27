@@ -16,11 +16,13 @@ type View struct {
 	Rounds int `json:"rounds"`
 	// MaxRounds is the round limit chosen by the host.
 	MaxRounds int `json:"max_rounds"`
+	// MinPlayers and MaxPlayers bound the number of players in a game.
+	MinPlayers int `json:"min_players"`
+	MaxPlayers int `json:"max_players"`
 	// Task is set in [PhasePlaying].
 	Task *TaskView `json:"task,omitempty"`
-	// Chains holds the revealed entries, in [PhaseReveal] and [PhaseFinished].
-	// During the reveal, the last chain is the one being shown.
-	Chains []ChainView `json:"chains,omitempty"`
+	// Reveal is set in [PhaseReveal] and [PhaseFinished].
+	Reveal *RevealView `json:"reveal,omitempty"`
 }
 
 // PlayerView describes a player to the others.
@@ -50,6 +52,17 @@ type TaskView struct {
 	RemainingMS int64   `json:"remaining_ms"`
 }
 
+// RevealView is the chain being shown to everyone. Chains shown earlier are left
+// out to keep views small. They are available from [Game.Chain].
+type RevealView struct {
+	// Game is the number of the game, as in [TurnID].
+	Game int `json:"game"`
+	// Index is the position of Chain among the Total chains of the game.
+	Index int       `json:"index"`
+	Total int       `json:"total"`
+	Chain ChainView `json:"chain"`
+}
+
 // ChainView is the revealed part of a chain.
 type ChainView struct {
 	Owner PlayerID `json:"owner"`
@@ -72,12 +85,15 @@ func (g *Game) View(id PlayerID, now time.Time) (View, error) {
 		Players:   g.Players(now),
 		Rounds:    g.s.rounds(),
 		MaxRounds: g.s.Config.MaxRounds,
+
+		MinPlayers: g.s.Config.MinPlayers,
+		MaxPlayers: g.s.Config.MaxPlayers,
 	}
 	switch g.s.Phase {
 	case PhasePlaying:
 		v.Task = g.task(me, now)
 	case PhaseReveal, PhaseFinished:
-		v.Chains = g.revealed()
+		v.Reveal = g.reveal()
 	}
 	return v, nil
 }
@@ -123,26 +139,42 @@ func (g *Game) task(p *player, now time.Time) *TaskView {
 	return tv
 }
 
-func (g *Game) revealed() []ChainView {
-	var out []ChainView
-	for i, chain := range g.s.Chains {
-		if i > g.s.RevealChain {
-			break
-		}
-		if i == g.s.RevealChain {
-			chain = chain[:g.s.RevealCount]
-		}
-		cv := ChainView{Owner: g.s.Seats[i]}
-		for _, e := range chain {
-			if !e.Skipped {
-				cv.Entries = append(cv.Entries, e)
-			}
-		}
-		if len(cv.Entries) > 0 {
-			out = append(out, cv)
+// reveal describes the current chain, or the last one that has any entries once
+// the game is finished.
+func (g *Game) reveal() *RevealView {
+	i := min(g.s.RevealChain, len(g.s.Chains)-1)
+	for i > 0 && lastUsable(g.s.Chains[i]) == nil {
+		i--
+	}
+	return &RevealView{Game: g.s.Turn.Game, Index: i, Total: len(g.s.Chains), Chain: g.chain(i)}
+}
+
+// Chain returns what has been revealed of a chain. It fails with
+// [ErrNotRevealed] if the reveal has not reached that chain. The result must
+// not be modified.
+func (g *Game) Chain(index int) (ChainView, error) {
+	if g.s.Phase != PhaseReveal && g.s.Phase != PhaseFinished {
+		return ChainView{}, ErrWrongPhase
+	}
+	if index < 0 || index >= len(g.s.Chains) || index > g.s.RevealChain {
+		return ChainView{}, ErrNotRevealed
+	}
+	return g.chain(index), nil
+}
+
+// chain returns the revealed entries of a chain the reveal has reached.
+func (g *Game) chain(index int) ChainView {
+	entries := g.s.Chains[index]
+	if index == g.s.RevealChain {
+		entries = entries[:g.s.RevealCount]
+	}
+	cv := ChainView{Owner: g.s.Seats[index], Entries: []Entry{}}
+	for _, e := range entries {
+		if !e.Skipped {
+			cv.Entries = append(cv.Entries, e)
 		}
 	}
-	return out
+	return cv
 }
 
 // millisUntil returns the time from now until t, or 0 if t has passed.

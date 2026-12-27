@@ -1,5 +1,11 @@
 // Package web serves the browser client, which is embedded in the binary.
+//
+// The client is written in TypeScript in the client directory. The bundle in
+// static/app.js is generated from it by go generate, and is checked in so that
+// building the server needs nothing but Go.
 package web
+
+//go:generate go run ./bundle
 
 import (
 	"embed"
@@ -15,13 +21,16 @@ var static embed.FS
 const contentSecurityPolicy = "default-src 'self'; img-src 'self' data:; " +
 	"base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
-// Handler returns a handler that serves the client at the root path.
+// Handler returns a handler that serves the client at the root path, and QR codes
+// of join links at /qr.svg.
 func Handler() http.Handler {
 	root, err := fs.Sub(static, "static")
 	if err != nil {
 		panic(err) // unreachable: the path is a valid constant
 	}
-	files := http.FileServerFS(root)
+	mux := http.NewServeMux()
+	mux.Handle("/", http.FileServerFS(root))
+	mux.HandleFunc("GET /qr.svg", serveQR)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", contentSecurityPolicy)
@@ -29,6 +38,6 @@ func Handler() http.Handler {
 		h.Set("Referrer-Policy", "no-referrer")
 		// Embedded files have no modification time to revalidate against.
 		h.Set("Cache-Control", "no-cache")
-		files.ServeHTTP(w, r)
+		mux.ServeHTTP(w, r)
 	})
 }

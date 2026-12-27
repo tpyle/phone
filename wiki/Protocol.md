@@ -36,11 +36,13 @@ on the same connection. After `claim`, `joined` follows once the host agrees.
 | `skip`           | `turn`, `player`   | host    |
 | `remove`         | `player`           | host    |
 | `reveal_next`    |                    | host    |
+| `get_chain`      | `chain`            | anyone  |
 | `play_again`     |                    | host    |
 | `answer_claim`   | `claim`, `approve` | host    |
 
 Copy `turn` from the task in the current view. Each request gets an `ok` or an
-`error` with the same `id`.
+`error` with the same `id`. The reply to `get_chain` is a `chain` instead. It
+works for chains that were revealed; views only hold the current one.
 
 A `view` arrives after every change and holds the complete state. States may be
 skipped on slow connections. The host's view message also has `claims`.
@@ -49,5 +51,6 @@ skipped on slow connections. The host's view message also has `claims`.
 
 - Close code **4000**: the session ended on purpose. The reason is an error code,
   such as `replaced` (opened in another tab) or `removed`. Do not reconnect.
+- To find out if a connection still works, send `ping` and wait for the `ok`.
 - Anything else: reconnect and send `resume`. On `no_seat`, the game is over or
   the seat was given to another device.

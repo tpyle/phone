@@ -8,35 +8,16 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/vendor/pico/pico.min.css">
   <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
 </head>
 <body>
+  <div id="banners">
+    <div id="offline" role="status" hidden>Connection lost. Reconnecting. Your work is saved on this device.</div>
+    <div id="notice" role="alert" hidden></div>
+    <div id="claims"></div>
+  </div>
   <main class="container">
-    <hgroup>
-      <h1>Phone</h1>
-      <p>Write it, draw it, describe it, and see how wrong it goes.</p>
-    </hgroup>
-    <div class="choices">
-      <article>
-        <h2>Join a game</h2>
-        <form>
-          <fieldset disabled>
-            <label>Room code <input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>
-            <label>Your name <input name="name" autocomplete="nickname" maxlength="24" required></label>
-            <button>Join</button>
-          </fieldset>
-        </form>
-      </article>
-      <article>
-        <h2>Host a game</h2>
-        <form>
-          <fieldset disabled>
-            <label>Your name <input name="name" autocomplete="nickname" maxlength="24" required></label>
-            <button>Create room</button>
-          </fieldset>
-        </form>
-      </article>
-    </div>
-    <p><small>Rooms are not available yet.</small></p>
+    <noscript>This game needs JavaScript.</noscript>
   </main>
 </body>
 </html>

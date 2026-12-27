@@ -148,6 +148,7 @@ func TestSeatRequests(t *testing.T) {
 		msg  server.ClientMessage
 		want string
 	}{
+		{server.ClientMessage{Type: server.TypePing}, ""},
 		{server.ClientMessage{Type: "dance"}, "bad_message"},
 		{server.ClientMessage{Type: server.TypeStart}, "bad_message"},
 		{server.ClientMessage{Type: server.TypeJoin, Code: "XXXXX", Name: "Bob", Token: token(1)}, "no_room"},
@@ -157,6 +158,7 @@ func TestSeatRequests(t *testing.T) {
 		{server.ClientMessage{Type: server.TypeCreate, Name: "", Token: token(1)}, "invalid_name"},
 		{server.ClientMessage{Type: server.TypeJoin, Code: strings.ToLower(code), Name: "Bob", Token: token(1)}, ""},
 		{server.ClientMessage{Type: server.TypeJoin, Code: code, Name: "Bob", Token: token(1)}, "bad_message"},
+		{server.ClientMessage{Type: server.TypePing}, ""},
 	} {
 		if got := d.ask(tt.msg); got != tt.want {
 			t.Errorf("%s: error %q, want %q", tt.msg.Type, got, tt.want)
@@ -244,8 +246,15 @@ func TestFullGame(t *testing.T) {
 		}
 	}
 	v := ds[3].view(func(v *game.View) bool { return v.Phase == game.PhaseFinished }).View
-	if len(v.Chains) != 4 || len(v.Chains[0].Entries) != 3 {
-		t.Errorf("chains = %+v", v.Chains)
+	if v.Reveal.Total != 4 || v.Reveal.Index != 3 || len(v.Reveal.Chain.Entries) != 3 {
+		t.Errorf("reveal = %+v", v.Reveal)
+	}
+	ds[3].send(server.ClientMessage{Type: server.TypeGetChain, Chain: 1, ID: 7})
+	if m := ds[3].until(func(m server.ServerMessage) bool { return m.ID == 7 }); m.Type != server.TypeChain || len(m.Chain.Entries) != 3 {
+		t.Errorf("chain 1 = %+v", m)
+	}
+	if e := ds[3].ask(server.ClientMessage{Type: server.TypeGetChain, Chain: 4}); e != "not_revealed" {
+		t.Errorf("chain 4: %q", e)
 	}
 	if e := ds[0].ask(server.ClientMessage{Type: server.TypePlayAgain}); e != "" {
 		t.Errorf("play again: %q", e)
@@ -428,9 +437,9 @@ func TestClose(t *testing.T) {
 	}
 }
 
-// BenchmarkEncodeFinalView measures the largest view of a typical full game,
-// with 12 chains of 8 entries and 3000 points in each drawing.
-func BenchmarkEncodeFinalView(b *testing.B) {
+// BenchmarkEncodeRevealView measures a typical large view: a complete chain of 8
+// entries with 3000 points in each drawing.
+func BenchmarkEncodeRevealView(b *testing.B) {
 	r := rand.New(rand.NewPCG(1, 1))
 	draw := func() game.Content {
 		d := &game.Drawing{}
@@ -446,17 +455,13 @@ func BenchmarkEncodeFinalView(b *testing.B) {
 		}
 		return game.Content{Drawing: d}
 	}
-	v := &game.View{Phase: game.PhaseFinished}
-	for range 12 {
-		c := game.ChainView{}
-		for i := range 8 {
-			e := game.Entry{Kind: game.KindDescribe, Content: game.Content{Text: "a short description of something"}}
-			if i%2 == 1 {
-				e = game.Entry{Kind: game.KindDraw, Content: draw()}
-			}
-			c.Entries = append(c.Entries, e)
+	v := &game.View{Phase: game.PhaseReveal, Reveal: &game.RevealView{Total: 12}}
+	for i := range 8 {
+		e := game.Entry{Kind: game.KindDescribe, Content: game.Content{Text: "a short description of something"}}
+		if i%2 == 1 {
+			e = game.Entry{Kind: game.KindDraw, Content: draw()}
 		}
-		v.Chains = append(v.Chains, c)
+		v.Reveal.Chain.Entries = append(v.Reveal.Chain.Entries, e)
 	}
 	var data []byte
 	for b.Loop() {

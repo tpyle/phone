@@ -156,10 +156,12 @@ func TestFullGame(t *testing.T) {
 			t.Errorf("n=%d: %d reveal steps, want %d", n, revealed-1, n*rounds)
 		}
 		v := view(t, g, pid(1), t0)
-		if v.Phase != game.PhaseFinished || len(v.Chains) != n {
-			t.Fatalf("n=%d: phase %s with %d chains", n, v.Phase, len(v.Chains))
+		if v.Phase != game.PhaseFinished || v.Reveal.Total != n || v.Reveal.Index != n-1 {
+			t.Fatalf("n=%d: phase %s with reveal %+v", n, v.Phase, v.Reveal)
 		}
-		for _, c := range v.Chains {
+		for i := range n {
+			c, err := g.Chain(i)
+			must(t, err)
 			authors := map[game.PlayerID]bool{}
 			for _, e := range c.Entries {
 				authors[e.Author] = true
@@ -302,17 +304,37 @@ func TestReveal(t *testing.T) {
 	if err := g.RevealNext(pid(1)); !errors.Is(err, game.ErrNotHost) {
 		t.Errorf("non-host: err = %v", err)
 	}
+	if _, err := g.Chain(1); !errors.Is(err, game.ErrNotRevealed) {
+		t.Errorf("chain 1 is available early: %v", err)
+	}
 	var shown []int
 	for g.Phase() == game.PhaseReveal {
-		n := 0
-		for _, c := range view(t, g, pid(2), t0).Chains {
-			n += len(c.Entries)
-		}
-		shown = append(shown, n)
+		r := view(t, g, pid(2), t0).Reveal
+		shown = append(shown, r.Index*10+len(r.Chain.Entries))
 		must(t, g.RevealNext(pid(0)))
 	}
-	if want := []int{1, 2, 3, 4, 5, 6, 7, 8, 9}; !slices.Equal(shown, want) {
+	if want := []int{1, 2, 3, 11, 12, 13, 21, 22, 23}; !slices.Equal(shown, want) {
 		t.Errorf("entries shown = %v, want %v", shown, want)
+	}
+	for _, i := range []int{-1, 3} {
+		if _, err := g.Chain(i); !errors.Is(err, game.ErrNotRevealed) {
+			t.Errorf("chain %d: err = %v", i, err)
+		}
+	}
+	if _, err := lobby(t, 3).Chain(0); !errors.Is(err, game.ErrWrongPhase) {
+		t.Errorf("in the lobby: err = %v", err)
+	}
+}
+
+func TestRevealWithoutEntries(t *testing.T) {
+	g := started(t, 3)
+	for g.Phase() == game.PhasePlaying {
+		next, _ := g.NextDeadline()
+		g.Tick(next)
+	}
+	v := view(t, g, pid(0), t0)
+	if v.Phase != game.PhaseFinished || v.Reveal.Index != 0 || len(v.Reveal.Chain.Entries) != 0 {
+		t.Fatalf("view = %+v, reveal = %+v", v, v.Reveal)
 	}
 }
 
@@ -329,7 +351,7 @@ func TestPlayAgain(t *testing.T) {
 	}
 	must(t, g.PlayAgain(pid(0)))
 	v := view(t, g, pid(0), t0)
-	if v.Phase != game.PhaseLobby || len(v.Players) != 3 || v.Rounds != 0 || v.Chains != nil {
+	if v.Phase != game.PhaseLobby || len(v.Players) != 3 || v.Rounds != 0 || v.Reveal != nil {
 		t.Fatalf("view after reset = %+v", v)
 	}
 	must(t, g.Start(pid(0), t0))
